@@ -1,0 +1,5 @@
+.env
+veri/
+yedek-*
+__pycache__/
+*.pyc

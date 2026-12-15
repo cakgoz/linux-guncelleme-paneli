@@ -1,0 +1,203 @@
+#!/bin/bash
+# panel-guncelle: Linux Güncelleme Paneli'nin sunucudaki sınırlı güncelleme aracı.
+# Panel bunu "guncelleme" kullanıcısıyla, sudo üzerinden çalıştırır. Yalnız şunları yapar:
+#   onizle guvenlik|tumu [desen,desen]  kurulacakları listeler (yalnız paket listesini tazeler, kurmaz)
+#   kur desen,desen|- paket ...         yalnız adı verilen ve güncellemesi bekleyen paketleri yükseltir
+#   yeniden-baslat                      sunucuyu 1 dakika sonra yeniden başlatır
+#   surum
+# Paket kaldırmaz, yeni depo eklemez, yerel ayar dosyalarını korur. Her işi
+# /var/log/panel-guncelle.log dosyasına yazar.
+set -uo pipefail
+set -f
+export LC_ALL=C DEBIAN_FRONTEND=noninteractive PATH=/usr/sbin:/usr/bin:/sbin:/bin
+SURUM=1
+GUNLUK=/var/log/panel-guncelle.log
+DESEN_RE='^[a-z0-9][a-z0-9.+*-]{0,80}$'
+PAKET_RE='^[a-z0-9][a-z0-9._+-]{0,120}(:[a-z0-9]+)?$'
+SURUM_RE='^[A-Za-z0-9.+~:_-]{1,120}$'
+INST_RE='^Inst ([^ ]+) (\[([^]]+)\] )?\(([^ ]+) '
+
+dur() { echo "HATA: $*" >&2; exit 2; }
+gunluk() { echo "$(date '+%F %T') ${SUDO_USER:-?} $*" >> "$GUNLUK" 2>/dev/null || true; }
+
+DESENLER=()
+desenleri_oku() {
+  DESENLER=()
+  [ "${1:--}" = "-" ] && return 0
+  local parca d
+  IFS=, read -ra parca <<< "$1"
+  for d in "${parca[@]}"; do
+    [ -z "$d" ] && continue
+    [[ $d =~ $DESEN_RE ]] || dur "gecersiz desen: $d"
+    DESENLER+=("$d")
+  done
+}
+haric_mi() {
+  local tam=${1%%:*} kisa d
+  kisa=$tam
+  [ "${AILE:-}" = dnf ] && kisa=${tam%.*}   # dnf adları ad.mimari biçiminde gelir
+  for d in "${DESENLER[@]}"; do
+    # shellcheck disable=SC2053
+    [[ $tam == $d || $kisa == $d ]] && return 0
+  done
+  return 1
+}
+jdizi() {  # argümanları JSON dizisine çevirir (öğeler önceden doğrulanmış olmalı)
+  local ilk=1 x
+  printf '['
+  for x in "$@"; do [ $ilk = 1 ] || printf ','; ilk=0; printf '"%s"' "$x"; done
+  printf ']'
+}
+
+if [ -x /usr/bin/apt-get ]; then AILE=apt
+elif [ -x /usr/bin/dnf ]; then AILE=dnf
+else dur "desteklenmeyen sistem"; fi
+
+# ---------- apt ----------
+apt_bekleyenler() { apt list --upgradable 2>/dev/null | grep -v '^Listing' | grep . || true; }
+
+apt_benzet() {  # paket listesiyle kurulumu dener; DEGISECEK ve ENGEL dizilerini doldurur
+  DEGISECEK=(); ENGEL=(); BENZETIM_HATA=""
+  local cikti satir ad eski yeni
+  cikti=$(apt-get -s -o Debug::NoLocking=1 install --only-upgrade --no-remove "$@" 2>&1)
+  if [ $? -ne 0 ]; then
+    BENZETIM_HATA=$(printf '%s\n' "$cikti" | grep -E '^(E:|W:| )' | tail -5 | tr -d '"\\' | tr '\n' ' ' | cut -c1-400)
+    [ -n "$BENZETIM_HATA" ] || BENZETIM_HATA="apt kurulumu deneyemedi"
+  fi
+  while IFS= read -r satir; do
+    if [[ $satir =~ $INST_RE ]]; then
+      ad=${BASH_REMATCH[1]}; eski=${BASH_REMATCH[3]}; yeni=${BASH_REMATCH[4]}
+      [[ $ad =~ $PAKET_RE ]] || continue
+      [[ $eski =~ $SURUM_RE ]] || eski=""
+      [[ $yeni =~ $SURUM_RE ]] || yeni="?"
+      DEGISECEK+=("$ad|$eski|$yeni")
+      haric_mi "$ad" && ENGEL+=("$ad")
+    fi
+  done <<< "$cikti"
+}
+
+apt_onizle() {
+  local mod=$1 tazeleme=tamam satir ad tutulan
+  apt-get -o DPkg::Lock::Timeout=120 update -qq >/dev/null 2>&1 || tazeleme=hata
+  tutulan=$(apt-mark showhold 2>/dev/null)
+  local istenen=() haric=() tutulanlar=()
+  while IFS= read -r satir; do
+    ad=${satir%%/*}
+    [[ $ad =~ $PAKET_RE ]] || continue
+    if [ "$mod" = guvenlik ] && [[ $satir != *security* ]]; then continue; fi
+    if grep -qxF -- "$ad" <<< "$tutulan"; then tutulanlar+=("$ad"); continue; fi
+    if haric_mi "$ad"; then haric+=("$ad"); continue; fi
+    istenen+=("$ad")
+  done < <(apt_bekleyenler)
+  DEGISECEK=(); ENGEL=(); BENZETIM_HATA=""
+  [ ${#istenen[@]} -gt 0 ] && apt_benzet "${istenen[@]}"
+  printf '{"surum":%s,"aile":"apt","mod":"%s","tazeleme":"%s","istenen":%s,"haric":%s,"tutulan":%s,"engel":%s,"hata":"%s","degisecek":[' \
+    "$SURUM" "$mod" "$tazeleme" "$(jdizi "${istenen[@]}")" "$(jdizi "${haric[@]}")" \
+    "$(jdizi "${tutulanlar[@]}")" "$(jdizi "${ENGEL[@]}")" "$BENZETIM_HATA"
+  local ilk=1 d
+  for d in "${DEGISECEK[@]}"; do
+    IFS='|' read -r ad eski yeni <<< "$d"
+    [ $ilk = 1 ] || printf ','; ilk=0
+    printf '{"ad":"%s","eski":"%s","yeni":"%s"}' "$ad" "$eski" "$yeni"
+  done
+  printf ']}\n'
+}
+
+apt_kur() {
+  local p satir ad bekleyen tutulan onceden_oto rc yb
+  [ $# -gt 0 ] || dur "paket verilmedi"
+  [ $# -le 3000 ] || dur "cok fazla paket"
+  bekleyen=$(apt_bekleyenler | cut -d/ -f1)
+  tutulan=$(apt-mark showhold 2>/dev/null)
+  for p in "$@"; do
+    [[ $p =~ $PAKET_RE ]] || dur "gecersiz paket adi: $p"
+    grep -qxF -- "$p" <<< "$bekleyen" || dur "$p icin bekleyen guncelleme yok (liste degismis olabilir, onizlemeyi yenileyin)"
+    grep -qxF -- "$p" <<< "$tutulan" && dur "$p sabitlenmis (hold), kurulmaz"
+    haric_mi "$p" && dur "$p disarida birakilan paketlerden"
+  done
+  apt_benzet "$@"
+  [ -n "$BENZETIM_HATA" ] && dur "apt kurulumu deneyemedi: $BENZETIM_HATA"
+  [ ${#ENGEL[@]} -eq 0 ] || dur "bu kurulum disarida birakilan paketleri de yukseltir: ${ENGEL[*]}"
+  onceden_oto=$(apt-mark showauto "$@" 2>/dev/null)
+  gunluk "kur basladi (${#DEGISECEK[@]} paket degisecek): $*"
+  echo "== ${#DEGISECEK[@]} paket yukseltilecek =="
+  apt-get -o DPkg::Lock::Timeout=300 \
+    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
+    -y --only-upgrade --no-remove install "$@"
+  rc=$?
+  # "install" paketleri elle kurulmuş sayar; önceden otomatik olanları geri işaretle
+  if [ -n "$onceden_oto" ]; then
+    # shellcheck disable=SC2086
+    apt-mark auto $onceden_oto >/dev/null 2>&1 || true
+  fi
+  yb=hayir; [ -f /var/run/reboot-required ] && yb=evet
+  gunluk "kur bitti rc=$rc yeniden_baslatma=$yb"
+  echo "PANEL-SONUC rc=$rc yeniden_baslatma=$yb"
+  return $rc
+}
+
+# ---------- dnf ----------
+dnf_onizle() {
+  local mod=$1 ek=() satir ad surum
+  [ "$mod" = guvenlik ] && ek=(--security)
+  local istenen=() haric=() degisecek=()
+  while IFS= read -r satir; do
+    read -r ad surum _ <<< "$satir"
+    [[ $ad =~ $PAKET_RE ]] || continue
+    [[ $surum =~ $SURUM_RE ]] || surum="?"
+    if haric_mi "$ad"; then haric+=("$ad"); continue; fi
+    istenen+=("$ad"); degisecek+=("$ad|$surum")
+  done < <(dnf -q check-update "${ek[@]}" 2>/dev/null | awk 'NF==3 && $1 ~ /\./')
+  printf '{"surum":%s,"aile":"dnf","mod":"%s","tazeleme":"dnf","istenen":%s,"haric":%s,"tutulan":[],"engel":[],"hata":"","degisecek":[' \
+    "$SURUM" "$mod" "$(jdizi "${istenen[@]}")" "$(jdizi "${haric[@]}")"
+  local ilk=1 d
+  for d in "${degisecek[@]}"; do
+    [ $ilk = 1 ] || printf ','; ilk=0
+    printf '{"ad":"%s","eski":"","yeni":"%s"}' "${d%%|*}" "${d#*|}"
+  done
+  printf ']}\n'
+}
+
+dnf_kur() {
+  local p rc yb dis=()
+  [ $# -gt 0 ] || dur "paket verilmedi"
+  for p in "$@"; do
+    [[ $p =~ $PAKET_RE ]] || dur "gecersiz paket adi: $p"
+    haric_mi "$p" && dur "$p disarida birakilan paketlerden"
+  done
+  for p in "${DESENLER[@]}"; do dis+=("--exclude=$p"); done
+  gunluk "kur basladi: $*"
+  dnf -y upgrade "${dis[@]}" "$@"
+  rc=$?
+  yb=bilinmiyor
+  if command -v needs-restarting >/dev/null; then needs-restarting -r >/dev/null 2>&1 && yb=hayir || yb=evet; fi
+  gunluk "kur bitti rc=$rc yeniden_baslatma=$yb"
+  echo "PANEL-SONUC rc=$rc yeniden_baslatma=$yb"
+  return $rc
+}
+
+# ---------- komutlar ----------
+islem=${1:-}
+case "$islem" in
+  surum)
+    echo "panel-guncelle $SURUM $AILE" ;;
+  onizle)
+    mod=${2:-}
+    [[ $mod == guvenlik || $mod == tumu ]] || dur "mod guvenlik ya da tumu olmali"
+    [ $# -le 3 ] || dur "fazla arguman"
+    desenleri_oku "${3:--}"
+    "${AILE}_onizle" "$mod" ;;
+  kur)
+    [ $# -ge 3 ] || dur "kullanim: kur desenler paket..."
+    desenleri_oku "$2"
+    shift 2
+    "${AILE}_kur" "$@"
+    exit $? ;;
+  yeniden-baslat)
+    [ $# -eq 1 ] || dur "fazla arguman"
+    gunluk "yeniden baslatma istendi"
+    shutdown -r +1 "Linux Guncelleme Paneli: 1 dakika sonra yeniden baslatiliyor" \
+      && echo "PANEL-SONUC yeniden baslatma 1 dakika sonra" ;;
+  *)
+    dur "kullanim: onizle | kur | yeniden-baslat | surum" ;;
+esac

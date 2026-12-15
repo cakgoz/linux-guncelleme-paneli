@@ -1,0 +1,179 @@
+---
+# Linux güncelleme kontrolü — YALNIZ OKUR. Paket kurmaz, kaldırmaz, yeniden başlatmaz.
+# Tek değişiklik (isteğe bağlı): "apt-get update" ile paket LİSTESİNİ tazeler (tazele=true).
+- name: Sunuculardaki bekleyen güncellemeleri topla
+  hosts: linux
+  gather_facts: true
+  gather_subset: [min]
+  ignore_unreachable: true
+  vars:
+    tazele: true
+  tasks:
+    - name: Debian, Ubuntu ve Proxmox
+      when: ansible_facts.os_family == 'Debian'
+      block:
+        - name: Paket listesini tazele (yalnız liste, kurulum yok)
+          ansible.builtin.command: sudo -n /usr/bin/apt-get update -qq
+          register: apt_tazele
+          when: tazele | bool
+          changed_when: false
+          failed_when: false
+
+        - name: Bekleyen güncellemeleri ve yeniden başlatma ihtiyacını oku
+          ansible.builtin.shell: |
+            export LC_ALL=C
+            tum=$(apt list --upgradable 2>/dev/null | grep -v '^Listing' | grep .)
+            tutulan=$(apt-mark showhold 2>/dev/null)
+            # sabitlenmiş (hold) paketler bekleyen sayılmaz, ayrıca listelenir
+            liste=$(printf '%s\n' "$tum" | awk -F/ 'NR==FNR{if($0!="")h[$0]=1;next} $1!="" && !($1 in h) && !g[$1]++' <(printf '%s\n' "$tutulan") -)
+            sabit=$(printf '%s\n' "$tum" | awk -F/ 'NR==FNR{if($0!="")h[$0]=1;next} $1 in h && !g[$1]++{print $1}' <(printf '%s\n' "$tutulan") - | head -40 | paste -sd, -)
+            # Panelin Ayarlar sekmesinde dışarıda bırakılan paketler (ör. wazuh-*) bekleyen sayılmaz, ayrıca listelenir
+            set -f
+            eslesir() { local d; for d in ${HARIC:-}; do [[ $1 == $d ]] && return 0; done; return 1; }
+            disari=$(printf '%s\n' "$liste" | cut -d/ -f1 | while read -r a; do [ -n "$a" ] && eslesir "$a" && echo "$a"; done | head -40 | paste -sd, -)
+            liste=$(printf '%s\n' "$liste" | while IFS= read -r s; do [ -n "$s" ] && ! eslesir "${s%%/*}" && echo "$s"; done)
+            set +f
+            toplam=$(printf '%s\n' "$liste" | grep -c .)
+            guvenlik=$(printf '%s\n' "$liste" | grep -c 'security')
+            paketler=$(printf '%s\n' "$liste" | cut -d/ -f1 | grep . | head -40 | paste -sd, -)
+            yb=hayir; [ -f /var/run/reboot-required ] && yb=evet
+            calisan=$(uname -r)
+            enyeni=$(ls /boot/vmlinuz-* 2>/dev/null | sed 's#.*/vmlinuz-##' | grep -v '\.old$' | sort -V | tail -1)
+            [ -n "$enyeni" ] && [ "$enyeni" != "$calisan" ] && yb=evet
+            son=$(find /var/lib/apt/lists -maxdepth 1 -name '*Release' -printf '%T@\n' 2>/dev/null | sort -n | tail -1 | cut -d. -f1)
+            gun=-1; [ -n "$son" ] && gun=$(( ( $(date +%s) - son ) / 86400 ))
+            printf '{"toplam":%s,"guvenlik":%s,"yeniden_baslat":"%s","cekirdek":"%s","cekirdek_yeni":"%s","liste_yasi_gun":%s,"paketler":"%s","sabit":"%s","disari":"%s"}\n' \
+              "$toplam" "$guvenlik" "$yb" "$calisan" "${enyeni:-$calisan}" "$gun" "$paketler" "$sabit" "$disari"
+          args:
+            executable: /bin/bash
+          environment:
+            HARIC: "{{ haric | default('') }}"
+          register: apt_oku
+          changed_when: false
+
+        - name: Sonucu kaydet
+          ansible.builtin.set_fact:
+            rapor: >-
+              {{ apt_oku.stdout | from_json | combine({
+                   'tazeleme': ('kapali' if not (tazele | bool) else
+                                ('tamam' if apt_tazele.rc | default(1) == 0 else
+                                 'hata: ' ~ ((apt_tazele.stderr | default('')) | regex_replace('\s+', ' ') | truncate(120))))
+                 }) }}
+
+    - name: RHEL, Rocky, Alma, CentOS
+      when: ansible_facts.os_family == 'RedHat'
+      block:
+        - name: Bekleyen güncellemeleri oku (dnf, kullanıcı önbelleği)
+          ansible.builtin.shell: |
+            export LC_ALL=C
+            liste=$(dnf -q check-update 2>/dev/null | awk 'NF==3 && $1 ~ /\./')
+            toplam=$(printf '%s\n' "$liste" | grep -c .)
+            guvenlik=$(dnf -q updateinfo list --security --available 2>/dev/null | grep -c .)
+            paketler=$(printf '%s\n' "$liste" | awk '{print $1}' | grep . | head -40 | paste -sd, -)
+            if command -v needs-restarting >/dev/null; then
+              needs-restarting -r >/dev/null 2>&1 && yb=hayir || yb=evet
+            else yb=bilinmiyor; fi
+            printf '{"toplam":%s,"guvenlik":%s,"yeniden_baslat":"%s","cekirdek":"%s","cekirdek_yeni":"%s","liste_yasi_gun":0,"paketler":"%s","tazeleme":"dnf"}\n' \
+              "$toplam" "$guvenlik" "$yb" "$(uname -r)" "$(uname -r)" "$paketler"
+          args:
+            executable: /bin/bash
+          register: dnf_oku
+          changed_when: false
+
+        - name: Sonucu kaydet
+          ansible.builtin.set_fact:
+            rapor: "{{ dnf_oku.stdout | from_json }}"
+
+- name: Özet tablo ve HTML rapor
+  hosts: localhost
+  gather_facts: false
+  vars:
+    rapor_dizini: "{{ lookup('env', 'RAPOR_DIZINI') | default('/tmp/guncelleme-rapor', true) }}"
+    satirlar: >-
+      {%- set s = [] -%}
+      {%- for h in groups['linux'] | sort -%}
+        {%- set hv = hostvars[h] -%}
+        {%- if hv.rapor is defined -%}
+          {%- set _ = s.append({'ad': h,
+                'sistem': (hv.ansible_facts.distribution | default('?')) ~ ' ' ~ (hv.ansible_facts.distribution_version | default('')),
+                'durum': 'ok'} | combine(hv.rapor)) -%}
+        {%- else -%}
+          {%- set _ = s.append({'ad': h, 'sistem': (hv.ansible_facts.distribution | default('-')),
+                'durum': ('desteklenmiyor' if hv.ansible_facts.os_family is defined else 'ulasilamadi'),
+                'toplam': '-', 'guvenlik': '-', 'yeniden_baslat': '-', 'cekirdek': '-', 'cekirdek_yeni': '-',
+                'liste_yasi_gun': '-', 'paketler': '', 'tazeleme': '-'}) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ s }}
+  tasks:
+    - name: Özet tablo
+      ansible.builtin.debug:
+        msg: >-
+          {%- set l = [] -%}
+          {%- for r in satirlar -%}
+            {%- if r.durum == 'ok' -%}
+              {%- set ek = (' (liste ' ~ r.liste_yasi_gun ~ ' gün eski)' if (r.liste_yasi_gun | int) > 2 else '')
+                         ~ (' (liste tazelenemedi)' if (r.tazeleme is string and r.tazeleme.startswith('hata')) else '') -%}
+              {%- set _ = l.append('%-14s %-20s güncelleme %3s | güvenlik %3s | yeniden başlat: %s%s' | format(
+                    r.ad, r.sistem | truncate(20, true, ''), r.toplam, r.guvenlik,
+                    r.yeniden_baslat | replace('hayir', 'hayır'), ek)) -%}
+            {%- else -%}
+              {%- set _ = l.append('%-14s %-20s %s' | format(r.ad, r.sistem,
+                    'ULAŞILAMADI' if r.durum == 'ulasilamadi' else 'desteklenmiyor')) -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {{ l }}
+
+    - name: Rapor dizini
+      ansible.builtin.file:
+        path: "{{ rapor_dizini }}"
+        state: directory
+        mode: "0755"
+
+    - name: HTML rapor
+      ansible.builtin.copy:
+        dest: "{{ rapor_dizini }}/index.html"
+        mode: "0644"
+        content: |
+          <!doctype html><html lang="tr"><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>Linux güncelleme durumu</title>
+          <style>
+          body{font-family:system-ui,sans-serif;margin:24px;color:#222}
+          table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left;vertical-align:top}
+          th{background:#f4f4f4}.k{color:#b00020;font-weight:600}.s{color:#b36b00;font-weight:600}.y{color:#1b7f3b}
+          small{color:#666}details{font-size:12px}
+          </style></head><body>
+          <h2>Linux güncelleme durumu</h2>
+          <p><small>Son kontrol: {{ now(fmt='%d.%m.%Y %H:%M') }} · Bu sayfa yalnız okunarak hazırlandı, hiçbir sunucuda kurulum yapılmadı.</small></p>
+          <table><tr><th>Sunucu</th><th>Sistem</th><th>Bekleyen</th><th>Güvenlik</th><th>Yeniden başlatma</th><th>Çekirdek</th><th>Liste</th><th>Paketler</th></tr>
+          {% for r in satirlar %}
+          <tr><td>{{ r.ad }}</td><td>{{ r.sistem }}</td>
+          {% if r.durum == 'ok' %}
+          <td class="{{ 's' if (r.toplam | int) > 0 else 'y' }}">{{ r.toplam }}</td>
+          <td class="{{ 'k' if (r.guvenlik | int) > 0 else 'y' }}">{{ r.guvenlik }}</td>
+          <td class="{{ 'k' if r.yeniden_baslat == 'evet' else 'y' }}">{{ r.yeniden_baslat | replace('hayir', 'hayır') }}</td>
+          <td><small>{{ r.cekirdek }}{% if r.cekirdek_yeni != r.cekirdek %} → {{ r.cekirdek_yeni }}{% endif %}</small></td>
+          <td><small>{{ r.liste_yasi_gun }} gün{% if r.tazeleme is string and r.tazeleme.startswith('hata') %}<br>tazelenemedi{% endif %}</small></td>
+          <td>{% if r.paketler %}<details><summary>göster</summary>{{ r.paketler | replace(',', ', ') }}</details>{% endif %}</td>
+          {% else %}
+          <td colspan="6" class="k">{{ 'Ulaşılamadı' if r.durum == 'ulasilamadi' else 'Bu sistem desteklenmiyor' }}</td>
+          {% endif %}</tr>
+          {% endfor %}
+          </table></body></html>
+
+    - name: CSV rapor
+      ansible.builtin.copy:
+        dest: "{{ rapor_dizini }}/rapor.csv"
+        mode: "0644"
+        content: |
+          sunucu;sistem;durum;bekleyen;guvenlik;yeniden_baslat;cekirdek;cekirdek_yeni;liste_yasi_gun
+          {% for r in satirlar %}
+          {{ r.ad }};{{ r.sistem }};{{ r.durum }};{{ r.toplam }};{{ r.guvenlik }};{{ r.yeniden_baslat }};{{ r.cekirdek }};{{ r.cekirdek_yeni }};{{ r.liste_yasi_gun }}
+          {% endfor %}
+
+    - name: JSON sonuç (panel için)
+      ansible.builtin.copy:
+        dest: "{{ rapor_dizini }}/sonuc.json"
+        mode: "0644"
+        content: "{{ {'zaman': now(fmt='%Y-%m-%dT%H:%M:%S'), 'sunucular': satirlar} | to_nice_json }}"

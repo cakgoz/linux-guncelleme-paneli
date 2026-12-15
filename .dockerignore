@@ -1,0 +1,10 @@
+veri
+yedek-*
+.env
+.env.ornek
+.git
+.gitignore
+kurulum
+README.md
+LICENSE
+__pycache__

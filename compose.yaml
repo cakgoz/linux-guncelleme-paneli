@@ -1,0 +1,11 @@
+services:
+  panel:
+    build: .
+    image: guncelleme-paneli:1
+    container_name: guncelleme-paneli
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    env_file: .env
+    volumes:
+      - ./veri:/veri

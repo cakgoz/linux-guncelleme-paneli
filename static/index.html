@@ -1,0 +1,817 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Linux Güncelleme Paneli</title>
+<script>
+  // Tema sayfa çizilmeden seçilir; varsayılan koyu (NOP DESIGN.md)
+  try { const t = localStorage.getItem("panel-tema"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+<style>
+/* Değerler NOP apps/panel/tasarim/tokens.css'ten alındı (origin/main, 2026-12-15) */
+:root,[data-theme="dark"]{
+  --bg-canvas:#111318; --bg-surface:#141c36; --bg-surface-elevated:#17264f;
+  --border-card:#2e4280; --border-focus:#ffffff;
+  --text-primary:#dfe5ec; --text-heading:#f2f5f9; --text-secondary:#b7c1cc; --text-muted:#9ba8be;
+  --accent:#6e90ec; --accent-on:#111318;
+  --st-danger:#f99595; --st-warning:#f0c24e; --st-success:#62d394; --st-info:#a3b9f8; --st-neutral:#b7c1cc; --st-unknown:#c3b0f8;
+  --rozet-karisim:18%;
+  color-scheme:dark;
+}
+[data-theme="light"]{
+  --bg-canvas:#eef1f6; --bg-surface:#ffffff; --bg-surface-elevated:#f3f6fa;
+  --border-card:#b7c1cc; --border-focus:#17264f;
+  --text-primary:#111318; --text-heading:#111318; --text-secondary:#2a3859; --text-muted:#56637a;
+  --accent:#315bce; --accent-on:#ffffff;
+  --st-danger:#9b1c1c; --st-warning:#84460a; --st-success:#17603a; --st-info:#24449c; --st-neutral:#2a3859; --st-unknown:#5a2a9c;
+  --rozet-karisim:10%;
+  color-scheme:light;
+}
+:root{
+  --yazi-tipi:"Fira Sans","Segoe UI",system-ui,-apple-system,sans-serif;
+  --kod-tipi:"Fira Code",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --r-kucuk:6px; --r-kart:12px; --r-buyuk:16px;
+}
+*{box-sizing:border-box}
+html{background:var(--bg-canvas)}
+body{margin:0;background:var(--bg-canvas);color:var(--text-primary);font:14px/1.5 var(--yazi-tipi);-webkit-font-smoothing:antialiased}
+.kap{max-width:1120px;margin:0 auto;padding:24px 24px 64px}
+h1,h2,h3{color:var(--text-heading);font-weight:600;margin:0}
+h1{font-size:24px;line-height:1.2}
+h2{font-size:16px}
+h3{font-size:16px}
+.nw{white-space:nowrap}
+.soluk{color:var(--text-muted)}
+[hidden]{display:none!important}
+
+/* Düğmeler: en az 40 px, sayfada tek birincil */
+button,.dugme{font:inherit;font-weight:500;cursor:pointer;min-height:40px;min-width:40px;padding:0 16px;border-radius:var(--r-kucuk);
+  border:1px solid var(--border-card);background:var(--bg-surface);color:var(--text-primary);display:inline-flex;align-items:center;gap:8px;text-decoration:none}
+button:hover,.dugme:hover{background:var(--bg-surface-elevated)}
+button.birincil{background:var(--accent);border-color:var(--accent);color:var(--accent-on);font-weight:600}
+button.birincil:hover{background:var(--accent);filter:brightness(1.08)}
+button[disabled]{cursor:progress;opacity:.8}
+button.tehlike{color:var(--st-danger)}
+:focus-visible{outline:2px solid var(--border-focus);outline-offset:2px}
+input[type=search],input[type=text],input[type=time],input[type=password],select{font:inherit;min-height:40px;padding:0 12px;border:1px solid var(--border-card);border-radius:var(--r-kucuk);
+  background:var(--bg-surface);color:var(--text-primary)}
+input::placeholder{color:var(--text-muted)}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
+label.secenek{display:inline-flex;align-items:center;gap:10px;min-height:40px}
+
+/* Üst bölüm */
+.ust{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px 24px}
+.ust-sag{display:flex;gap:8px;flex-wrap:wrap}
+.zaman{color:var(--text-muted);margin-top:4px}
+.ozet{font-size:16px;line-height:1.5;margin:16px 0 20px;max-width:70ch;color:var(--text-secondary)}
+.ozet b{color:var(--text-heading);font-weight:600}
+
+/* Sekmeler */
+.sekmeler{display:flex;gap:4px;border-bottom:1px solid var(--border-card);margin-bottom:20px;overflow-x:auto}
+.sekmeler button{border:0;border-radius:0;background:none;border-bottom:3px solid transparent;color:var(--text-muted);padding:0 14px}
+.sekmeler button:hover{background:none;color:var(--text-primary)}
+.sekmeler button[aria-selected=true]{color:var(--text-heading);border-bottom-color:var(--accent);font-weight:600}
+
+/* Durum renkleri */
+.d-kritik{--d:var(--st-danger)} .d-sorun{--d:var(--st-warning)} .d-uyari{--d:var(--st-warning)}
+.d-bakamadi{--d:var(--st-unknown)} .d-guncel{--d:var(--st-success)} .d-yeni{--d:var(--st-neutral)}
+.ikon{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.rozet{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap;
+  color:var(--d);background:color-mix(in srgb,var(--d) var(--rozet-karisim),var(--bg-surface));border:1px solid color-mix(in srgb,var(--d) 55%,transparent)}
+.rozet .ikon{width:14px;height:14px}
+
+/* Sayaç kartları (aynı zamanda süzgeç) */
+.sayaclar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.sayac{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-height:96px;padding:14px 16px;text-align:left;
+  border-radius:var(--r-kart);border:1px solid var(--border-card);border-top:3px solid var(--d);background:var(--bg-surface)}
+.sayac .baslik{display:flex;align-items:center;gap:8px;color:var(--d);font-weight:600}
+.sayac .deger{font-size:24px;font-weight:600;color:var(--text-heading);font-variant-numeric:tabular-nums;line-height:1.1}
+.sayac .aciklama{font-size:12px;color:var(--text-muted);font-weight:400}
+.sayac[aria-pressed=true]{background:var(--bg-surface-elevated);box-shadow:inset 0 0 0 2px var(--d)}
+
+/* Süzgeç çubuğu */
+.suzgec{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
+.suzgec input[type=search]{flex:1 1 260px;max-width:360px}
+.suzgec .bosluk{flex:1}
+
+/* Durum grupları */
+.grup{margin-bottom:16px}
+.grup-baslik{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:0 0 8px;color:var(--d)}
+.grup-baslik h2{color:var(--d)}
+.grup-baslik .adet{color:var(--text-muted);font-weight:400}
+.grup-baslik .aciklama{color:var(--text-muted);font-size:13px}
+.liste{background:var(--bg-surface);border:1px solid var(--border-card);border-left:3px solid var(--d);border-radius:var(--r-kart);overflow:hidden}
+.sunucu+.sunucu{border-top:1px solid var(--border-card)}
+.sunucu>button.satir{all:unset;box-sizing:border-box;width:100%;cursor:pointer;display:grid;min-height:56px;padding:8px 16px;
+  grid-template-columns:minmax(140px,1.1fr) minmax(110px,.8fr) minmax(220px,2fr) 20px;align-items:center;gap:8px 16px}
+.sunucu>button.satir:hover{background:var(--bg-surface-elevated)}
+.sunucu>button.satir:focus-visible{outline:2px solid var(--border-focus);outline-offset:-2px}
+.ad{font-weight:600;color:var(--text-heading);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sistem{color:var(--text-muted)}
+.bulgu{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-variant-numeric:tabular-nums}
+.bulgu .sayi b{color:var(--text-heading);font-weight:600}
+.ok{color:var(--text-muted);transition:transform .15s;justify-self:end;display:inline-flex}
+.sunucu.acik .ok{transform:rotate(90deg)}
+.ayrinti{display:none;padding:4px 16px 16px;color:var(--text-secondary)}
+.sunucu.acik .ayrinti{display:block}
+.ayrinti dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:0 0 12px}
+.ayrinti dt{color:var(--text-muted)} .ayrinti dd{margin:0}
+.ayrinti p{margin:0 0 8px}
+.paketler{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.paketler li{background:var(--bg-surface-elevated);border:1px solid var(--border-card);border-radius:var(--r-kucuk);padding:2px 8px;font-size:13px}
+.bos{padding:32px 20px;text-align:center;color:var(--text-muted);background:var(--bg-surface);border:1px dashed var(--border-card);border-radius:var(--r-kart)}
+
+/* Kayıt */
+.kayit{margin-top:16px;background:var(--bg-surface);border:1px solid var(--border-card);border-radius:var(--r-kart)}
+.kayit summary{min-height:44px;display:flex;align-items:center;padding:0 16px;cursor:pointer;font-weight:600;color:var(--text-heading)}
+pre{margin:0;padding:12px 16px;max-height:340px;overflow:auto;font:12px/1.5 var(--kod-tipi);white-space:pre-wrap;border-top:1px solid var(--border-card);color:var(--text-secondary)}
+.calisiyor-isaret{display:inline-block;width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:don 1s linear infinite}
+@keyframes don{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Tablolar */
+.tablo-kap{overflow-x:auto;background:var(--bg-surface);border:1px solid var(--border-card);border-radius:var(--r-kart)}
+table{width:100%;border-collapse:collapse}
+th,td{padding:10px 16px;text-align:left;border-bottom:1px solid var(--border-card);vertical-align:middle}
+th{font-weight:600;font-size:13px;color:var(--text-muted)}
+td.s,th.s{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+td.islem{white-space:nowrap;text-align:right}
+td.islem button+button{margin-left:8px}
+.kod{font-family:var(--kod-tipi);font-size:13px}
+
+/* Formlar ve kutular */
+.form{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;align-items:center}
+.not{color:var(--text-secondary);max-width:72ch;margin:0 0 16px}
+.kutu{background:var(--bg-surface);border:1px solid var(--border-card);border-radius:var(--r-kart);padding:16px 20px;margin-bottom:16px;max-width:760px}
+.kutu h3{margin-bottom:8px}
+.kutu .form{margin-top:0}
+.kutu input[type=text].genis{min-width:min(420px,100%)}
+code.blok{display:block;word-break:break-all;background:var(--bg-canvas);border:1px solid var(--border-card);border-radius:var(--r-kucuk);
+  padding:10px 12px;font:12px/1.5 var(--kod-tipi);margin:6px 0 8px;max-height:120px;overflow:auto;color:var(--text-primary)}
+dialog{border:1px solid var(--border-card);border-radius:var(--r-buyuk);background:var(--bg-surface);color:var(--text-primary);max-width:760px;width:calc(100% - 32px);padding:20px 24px}
+dialog::backdrop{background:rgba(8,10,16,.7)}
+dialog h3{margin-bottom:12px}
+dialog .alt{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.islemler{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.isaretler{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.gn-liste{max-height:42vh;overflow:auto;border:1px solid var(--border-card);border-radius:var(--r-kucuk);margin:8px 0 0}
+.gn-liste th,.gn-liste td{padding:6px 12px}
+.gn-liste td.kod{font-size:13px}
+.uyari-metin{color:var(--st-warning)}
+.hata-metin{color:var(--st-danger)}
+dialog pre{border:1px solid var(--border-card);border-radius:var(--r-kucuk)}
+.etiket{font-weight:600;color:var(--text-heading);margin:16px 0 0}
+.bildirim{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--text-heading);color:var(--bg-canvas);padding:10px 18px;border-radius:var(--r-kucuk);font-weight:500}
+.gizli-svg{position:absolute;width:0;height:0;overflow:hidden}
+
+/* Kırılma noktaları: 1100 px altı tek sütun, 700 px altı dar ekran */
+@media (max-width:1100px){.sayaclar{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:700px){
+  .kap{padding:16px 12px 48px}
+  .sayaclar{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sunucu>button.satir{grid-template-columns:1fr 20px;gap:4px 8px}
+  .sunucu .sistem,.sunucu .bulgu{grid-column:1}
+  .sunucu .ok{grid-column:2;grid-row:1}
+  .ust-sag{width:100%}
+}
+</style>
+</head>
+<body>
+<svg class="gizli-svg" aria-hidden="true">
+  <symbol id="i-kritik" viewBox="0 0 24 24"><polygon points="7.9 2 16.1 2 22 7.9 22 16.1 16.1 22 7.9 22 2 16.1 2 7.9"/><line x1="12" y1="7.5" x2="12" y2="12.5"/><line x1="12" y1="16.5" x2="12.01" y2="16.5"/></symbol>
+  <symbol id="i-sorun" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></symbol>
+  <symbol id="i-uyari" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></symbol>
+  <symbol id="i-bakamadi" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></symbol>
+  <symbol id="i-guncel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="7.5 12.5 10.5 15.5 16.5 9"/></symbol>
+  <symbol id="i-yeni" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 7 12 12 15 14"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></symbol>
+</svg>
+
+<div class="kap">
+  <!--ONIZLEME-->
+  <header class="ust">
+    <div>
+      <h1>Linux Güncelleme Paneli</h1>
+      <div class="zaman" id="zaman">Henüz kontrol yapılmadı</div>
+    </div>
+    <div class="ust-sag">
+      <button id="tema" type="button">Açık Tema</button>
+      <button class="birincil" id="calistir" type="button">Şimdi Kontrol Et</button>
+    </div>
+  </header>
+
+  <p class="ozet" id="ozet" aria-live="polite"></p>
+
+  <nav class="sekmeler" role="tablist" aria-label="Bölümler">
+    <button role="tab" aria-selected="true" data-sekme="durum">Durum</button>
+    <button role="tab" aria-selected="false" data-sekme="gecmis">Geçmiş</button>
+    <button role="tab" aria-selected="false" data-sekme="sunucular">Sunucular</button>
+    <button role="tab" aria-selected="false" data-sekme="ayarlar">Ayarlar</button>
+  </nav>
+
+  <section id="durum">
+    <div class="sayaclar" id="sayaclar" role="group" aria-label="Duruma göre süz"></div>
+    <div class="suzgec">
+      <input type="search" id="ara" placeholder="Sunucu ya da paket ara" aria-label="Sunucu ya da paket ara">
+      <button type="button" id="tumu" hidden>Tümünü Göster</button>
+      <span class="bosluk"></span>
+      <a id="csv" class="dugme" href="#" hidden>CSV İndir</a>
+    </div>
+    <div id="gruplar"></div>
+    <details class="kayit" id="kayit" hidden>
+      <summary id="kayit-baslik">Kontrol Kaydı</summary>
+      <pre id="kayit-metin"></pre>
+    </details>
+  </section>
+
+  <section id="gecmis" hidden>
+    <div class="tablo-kap">
+      <table>
+        <thead><tr><th>Zaman</th><th>Başlatan</th><th class="s">Süre</th><th class="s">Ulaşılan</th><th class="s">Güvenlik</th><th class="s">Yeniden başlatma</th><th class="s">Paket</th><th><span class="soluk">İşlem</span></th></tr></thead>
+        <tbody id="gecmis-satirlar"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="sunucular" hidden>
+    <p class="not">Panel sunuculara <b>guncelleme</b> kullanıcısıyla bağlanır. Kendiliğinden yalnız okur; paket kurmak ya da yeniden başlatmak için her seferinde sizin onayınızı ister. Yeni bir sunucuyu ekledikten sonra o sunucuda bir kez hazırlık komutunu çalıştırın.</p>
+    <div class="tablo-kap">
+      <table>
+        <thead><tr><th>Ad</th><th>Adres</th><th>Açıklama</th><th><span class="soluk">İşlem</span></th></tr></thead>
+        <tbody id="sunucu-satirlar"></tbody>
+      </table>
+    </div>
+    <form class="form" id="sunucu-ekle">
+      <input type="text" id="yeni-ad" placeholder="Ad (ör. wazuh)" required aria-label="Ad">
+      <input type="text" id="yeni-adres" placeholder="IP ya da DNS adı" required aria-label="Adres">
+      <input type="text" id="yeni-aciklama" placeholder="Açıklama (isteğe bağlı)" aria-label="Açıklama">
+      <button type="submit">Sunucu Ekle</button>
+    </form>
+  </section>
+
+  <section id="ayarlar" hidden>
+    <div class="kutu">
+      <h3>Otomatik Kontrol</h3>
+      <form class="form" id="ayar-form">
+        <label class="secenek"><input type="checkbox" id="otomatik"> Her gün şu saatte kontrol et</label>
+        <input type="time" id="saat" aria-label="Saat">
+        <button type="submit">Kaydet</button>
+      </form>
+    </div>
+    <div class="kutu">
+      <h3>Güncellemeye Girmeyecek Paketler</h3>
+      <p class="not">Güncelle düğmeleri bu paketlere dokunmaz. Boşlukla ayırın, * herhangi bir ek demektir. Wazuh paketleri kendi sırasıyla yükseltilmesi gerektiği için baştan buradadır.</p>
+      <form class="form" id="haric-form">
+        <input type="text" id="haric" class="genis kod" aria-label="Güncellemeye girmeyecek paketler" placeholder="wazuh-*">
+        <button type="submit">Kaydet</button>
+      </form>
+    </div>
+    <div class="kutu">
+      <h3>Telegram Bildirimi</h3>
+      <p class="not">Günlük otomatik kontrolün sonucu, her güncelleme ve yeniden başlatma bu sohbete yazılır. Bot jetonunu Telegram'da BotFather verir. Kayıtlı jeton bir daha gösterilmez; değiştirmek için yenisini yazın.</p>
+      <form class="form" id="tg-form" autocomplete="off">
+        <input type="password" id="tg-token" class="genis kod" aria-label="Bot jetonu" placeholder="Bot jetonu (123456789:ABC...)">
+        <input type="text" id="tg-sohbet" class="kod" aria-label="Sohbet numarası" placeholder="Sohbet numarası (-100...)">
+        <select id="tg-kip" aria-label="Ne zaman yazsın">
+          <option value="bekleyen">Günlük kontrolde yalnız bekleyen varsa</option>
+          <option value="her">Her günlük kontrolde</option>
+          <option value="kapali">Kapalı</option>
+        </select>
+        <button type="submit">Kaydet</button>
+        <button type="button" id="tg-dene">Deneme Mesajı Gönder</button>
+        <button type="button" id="tg-sil" class="tehlike" hidden>Kaldır</button>
+      </form>
+      <p class="not" id="tg-durum" aria-live="polite"></p>
+    </div>
+    <div class="kutu">
+      <h3>Panelin Açık Anahtarı</h3>
+      <p class="not">Hazırlık komutu bu anahtarı sunucuya kendisi ekler. Elle eklemek isterseniz yalnız <span id="panel-ip" class="kod"></span> adresinden kabul edilecek şekilde ekleyin.</p>
+      <code class="blok" id="anahtar"></code>
+    </div>
+  </section>
+</div>
+
+<dialog id="hazirlik-pencere" aria-labelledby="hz-baslik">
+  <h3 id="hz-baslik">Hazırlık Komutu: <span id="hz-ad"></span></h3>
+  <p class="not">Bu sunucuya SSH ile bağlanıp aşağıdakilerden birini yapıştırın. Komut <b>guncelleme</b> kullanıcısını açar, panelin anahtarını yalnız panelin adresinden kabul edecek şekilde ekler ve sınırlı <b>panel-guncelle</b> aracını kurar. Panel bu araçla yalnız sizin onayladığınız paketleri yükseltebilir ve sunucuyu yeniden başlatabilir. Komutu daha önce çalıştırdığınız sunucularda bir kez daha çalıştırmak güvenlidir. Komut paket kurmaz.</p>
+  <p class="etiket">Yetkili kullanıcıyla (sudo şifresi sorulur)</p>
+  <code class="blok" id="hz-sudo"></code>
+  <button type="button" data-kopyala="hz-sudo">Kopyala</button>
+  <p class="etiket">Root olarak (ör. Proxmox)</p>
+  <code class="blok" id="hz-root"></code>
+  <button type="button" data-kopyala="hz-root">Kopyala</button>
+  <p class="etiket">Geri almak için</p>
+  <code class="blok" id="hz-geri"></code>
+  <div class="alt"><button type="button" id="hz-kapat">Kapat</button></div>
+</dialog>
+
+<dialog id="gn-pencere" aria-labelledby="gn-baslik">
+  <h3 id="gn-baslik"></h3>
+  <div id="gn-icerik"></div>
+  <div class="alt">
+    <button type="button" id="gn-vazgec">Vazgeç</button>
+    <button type="button" id="gn-onay" hidden></button>
+  </div>
+</dialog>
+
+<dialog id="log-pencere" aria-labelledby="log-baslik">
+  <h3 id="log-baslik">Kontrol Kaydı</h3>
+  <pre id="log-metin"></pre>
+  <div class="alt"><button type="button" id="log-kapat">Kapat</button></div>
+</dialog>
+
+<div class="bildirim" id="bildirim" role="status" hidden></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const el = (etiket, ozellik = {}, ...cocuklar) => {
+  const e = document.createElement(etiket);
+  for (const [k, v] of Object.entries(ozellik)) {
+    if (k === "sinif") e.className = v; else if (k === "metin") e.textContent = v; else e.setAttribute(k, v);
+  }
+  for (const c of cocuklar) if (c != null) e.append(c);
+  return e;
+};
+const SVG = "http://www.w3.org/2000/svg";
+function ikon(ad) {
+  const s = document.createElementNS(SVG, "svg"); s.setAttribute("class", "ikon"); s.setAttribute("aria-hidden", "true");
+  const u = document.createElementNS(SVG, "use"); u.setAttribute("href", "#i-" + ad); s.append(u); return s;
+}
+
+// Durum sırası NOP kuralına göre: kritik → sorun → uyarı → bakamadı → bilgi
+const DURUMLAR = [
+  {k: "kritik",   ad: "Kritik",   sayacAciklama: "güvenlik güncellemesi bekleyen", grupAciklama: "Güvenlik güncellemesi bekliyor"},
+  {k: "sorun",    ad: "Sorun",    sayacAciklama: "yalnız yeniden başlatma bekleyen", grupAciklama: "Yeniden başlatma gerekli"},
+  {k: "uyari",    ad: "Uyarı",    sayacAciklama: "olağan güncelleme bekleyen", grupAciklama: "Güncelleme bekliyor ya da paket listesi eski"},
+  {k: "bakamadi", ad: "Bakamadı", sayacAciklama: "okunamayan, güncel sayılmaz", grupAciklama: "Panel bu sunucuları okuyamadı; güncel oldukları bilinmiyor"},
+  {k: "guncel",   ad: "Güncel",   sayacAciklama: "bekleyen güncellemesi yok", grupAciklama: "Bekleyen güncelleme yok"},
+  {k: "yeni",     ad: "Henüz Kontrol Edilmedi", sayacAciklama: "", grupAciklama: "Bir sonraki kontrolde okunacak", sayacYok: true},
+];
+const DURUM = Object.fromEntries(DURUMLAR.map(d => [d.k, d]));
+
+let veri = null, suzgec = null, acikSatirlar = new Set(), izleyici = null, sonIs = null;
+
+async function api(yol, govde) {
+  const ayar = govde === undefined ? {} : {
+    method: "POST", headers: {"Content-Type": "application/json", "X-Panel": "1"}, body: JSON.stringify(govde)};
+  const c = await fetch(yol, ayar);
+  const tur = c.headers.get("Content-Type") || "";
+  const icerik = tur.includes("json") ? await c.json() : await c.text();
+  if (!c.ok) throw new Error((icerik && icerik.hata) || ("Hata " + c.status));
+  return icerik;
+}
+function bildir(metin) {
+  const b = $("#bildirim"); b.textContent = metin; b.hidden = false;
+  clearTimeout(bildir.t); bildir.t = setTimeout(() => b.hidden = true, 3200);
+}
+function tarih(iso) {
+  if (!iso) return "";
+  const d = new Date(iso), bugun = new Date();
+  const saat = d.toLocaleTimeString("tr-TR", {hour: "2-digit", minute: "2-digit"});
+  if (d.toDateString() === bugun.toDateString()) return "bugün " + saat;
+  const dun = new Date(bugun - 864e5);
+  if (d.toDateString() === dun.toDateString()) return "dün " + saat;
+  return d.toLocaleDateString("tr-TR", {day: "numeric", month: "long"}) + " " + saat;
+}
+const sayi = v => Number.isFinite(+v) ? +v : 0;
+const tazelemeHatasi = s => typeof s.tazeleme === "string" && s.tazeleme.startsWith("hata");
+
+function durumu(s) {
+  if (s.durum === "yeni") return "yeni";
+  if (s.durum !== "ok") return "bakamadi";          // bilinmeyen temiz sayılmaz
+  if (sayi(s.guvenlik) > 0) return "kritik";
+  if (s.yeniden_baslat === "evet") return "sorun";
+  if (sayi(s.toplam) > 0 || sayi(s.liste_yasi_gun) > 2 || tazelemeHatasi(s)) return "uyari";
+  return "guncel";
+}
+function rozet(k, metin) {
+  return el("span", {sinif: "rozet d-" + k}, ikon(k), metin ?? DURUM[k].ad);
+}
+
+function ozetYaz() {
+  const o = $("#ozet");
+  const son = veri.son;
+  const c = veri.calisma;
+  if (c.calisiyor) {
+    o.textContent = c.tur === "guncelleme" ? `${c.sunucu} güncelleniyor. Kayıt aşağıda canlı akıyor; bitince sunucu yeniden okunur.`
+      : c.tur === "yeniden_baslatma" ? `${c.sunucu} için yeniden başlatma isteniyor.`
+      : "Kontrol sürüyor. Sonuçlar bitince burada görünecek.";
+    return;
+  }
+  if (!son || !son.sunucular.length) {
+    o.textContent = veri.sunucular.length
+      ? "Sunucular hazır. İlk kontrolü başlatmak için Şimdi Kontrol Et düğmesine basın."
+      : "Listede sunucu yok. Sunucular sekmesinden ilk sunucuyu ekleyin.";
+    return;
+  }
+  const z = son.ozet, parca = [];
+  if (z.guvenlik_bekleyen) parca.push(`<b>${+z.guvenlik_bekleyen}</b> sunucuda güvenlik güncellemesi`);
+  if (z.yeniden_baslatma) parca.push(`<b>${+z.yeniden_baslatma}</b> sunucuda yeniden başlatma`);
+  let cumle;
+  if (!parca.length && !z.guncelleme_bekleyen) cumle = `Okunan ${+z.ulasilan} sunucunun hepsi güncel.`;
+  else if (!parca.length) cumle = `Okunan ${+z.ulasilan} sunucunun <b>${+z.guncelleme_bekleyen}</b> tanesinde olağan güncelleme var; güvenlik güncellemesi ya da yeniden başlatma bekleyen yok.`;
+  else cumle = `Okunan ${+z.ulasilan} sunucudan ${parca.join(" ve ")} bekliyor.`;
+  if (z.ulasilamayan) cumle += ` <b>${+z.ulasilamayan}</b> sunucu okunamadı, durumları bilinmiyor.`;
+  o.innerHTML = cumle;  // yalnız sayılar (+ ile sayıya çevrildi) ve sabit metin içerir
+}
+
+function sunucuListesi() {
+  const son = veri.son;
+  const liste = son ? son.sunucular.map(s => ({...s})) : [];
+  const bilinen = new Set(liste.map(s => s.ad));
+  for (const s of veri.sunucular) if (!bilinen.has(s.ad)) liste.push({ad: s.ad, durum: "yeni", sistem: ""});
+  for (const s of liste) s._d = durumu(s);
+  return liste;
+}
+
+function sayaclarYaz(liste) {
+  const kap = $("#sayaclar"); kap.replaceChildren();
+  const adet = {}; for (const s of liste) adet[s._d] = (adet[s._d] || 0) + 1;
+  for (const d of DURUMLAR) {
+    if (d.sayacYok) continue;
+    const b = el("button", {type: "button", sinif: "sayac d-" + d.k, "aria-pressed": suzgec === d.k ? "true" : "false",
+      "aria-label": `${d.ad}: ${adet[d.k] || 0} sunucu, ${d.sayacAciklama}. Yalnız bunları göster.`},
+      el("span", {sinif: "baslik"}, ikon(d.k), d.ad),
+      el("span", {sinif: "deger", metin: String(adet[d.k] || 0)}),
+      el("span", {sinif: "aciklama", metin: d.sayacAciklama}));
+    b.onclick = () => { suzgec = suzgec === d.k ? null : d.k; durumYaz(); };
+    kap.append(b);
+  }
+  $("#tumu").hidden = !suzgec;
+}
+
+function satirYaz(s) {
+  const k = s._d;
+  const kutu = el("div", {sinif: "sunucu" + (acikSatirlar.has(s.ad) ? " acik" : "")});
+  const bulgu = el("div", {sinif: "bulgu"});
+  if (s.durum === "ok") {
+    if (sayi(s.toplam) === 0) bulgu.append(el("span", {sinif: "sayi", metin: "Bekleyen paket yok"}));
+    else {
+      const p = el("span", {sinif: "sayi"}, el("b", {metin: s.toplam}), " güncelleme");
+      if (sayi(s.guvenlik) > 0) p.append(", ", el("b", {metin: s.guvenlik}), " güvenlik");
+      bulgu.append(p);
+    }
+    const sabitSay = (s.sabit || "").split(",").filter(Boolean).length;
+    if (sabitSay) bulgu.append(el("span", {sinif: "soluk", metin: `${sabitSay} sabitlenmiş`}));
+    const disariSay = (s.disari || "").split(",").filter(Boolean).length;
+    if (disariSay) bulgu.append(el("span", {sinif: "soluk", metin: `${disariSay} dışarıda bırakılmış`}));
+    if (s.yeniden_baslat === "evet" && k !== "sorun") bulgu.append(rozet("sorun", "Yeniden başlatma gerekli"));
+    if (sayi(s.liste_yasi_gun) > 2) bulgu.append(rozet("uyari", `Paket listesi ${s.liste_yasi_gun} gün eski`));
+    if (tazelemeHatasi(s)) bulgu.append(rozet("uyari", "Liste tazelenemedi"));
+  } else if (s.durum === "ulasilamadi") {
+    bulgu.append(el("span", {metin: "SSH ile bağlanılamadı"}));
+  } else if (s.durum === "yeni") {
+    bulgu.append(el("span", {sinif: "soluk", metin: "Bir sonraki kontrolde okunacak"}));
+  } else {
+    bulgu.append(el("span", {metin: "Bu işletim sistemi desteklenmiyor"}));
+  }
+  const satir = el("button", {type: "button", sinif: "satir", "aria-expanded": acikSatirlar.has(s.ad) ? "true" : "false"},
+    el("span", {sinif: "ad", metin: s.ad}),
+    el("span", {sinif: "sistem", metin: s.sistem && s.sistem !== "-" ? s.sistem : "Sistem bilinmiyor"}),
+    bulgu,
+    el("span", {sinif: "ok"}, ikon("ok")));
+  satir.onclick = () => {
+    acikSatirlar.has(s.ad) ? acikSatirlar.delete(s.ad) : acikSatirlar.add(s.ad);
+    kutu.classList.toggle("acik"); satir.setAttribute("aria-expanded", kutu.classList.contains("acik"));
+  };
+  const ay = el("div", {sinif: "ayrinti"});
+  if (s.durum === "ok") {
+    const isaret = el("div", {sinif: "isaretler"});
+    if (s.yeniden_baslatma_istendi) isaret.append(rozet("yeni", "Yeniden başlatma istendi " + tarih(s.yeniden_baslatma_istendi)));
+    if (s.guncellendi) isaret.append(rozet("guncel", "Güncellendi " + tarih(s.guncellendi)));
+    if (isaret.childNodes.length) ay.append(isaret);
+    const dl = el("dl");
+    const ekle = (a, b) => dl.append(el("dt", {metin: a}), el("dd", {metin: b}));
+    ekle("Çalışan çekirdek", s.cekirdek);
+    if (s.cekirdek_yeni && s.cekirdek_yeni !== s.cekirdek) ekle("Kurulu en yeni çekirdek", s.cekirdek_yeni);
+    ekle("Paket listesi", sayi(s.liste_yasi_gun) <= 0 ? "bugün tazelendi" : `${s.liste_yasi_gun} gün önce tazelendi`);
+    if (tazelemeHatasi(s)) ekle("Tazeleme hatası", s.tazeleme.slice(6));
+    ay.append(dl);
+    const p = (s.paketler || "").split(",").filter(Boolean);
+    if (p.length) {
+      ay.append(el("p", {metin: sayi(s.toplam) > p.length ? `İlk ${p.length} paket (toplam ${s.toplam}):` : "Bekleyen paketler:"}));
+      ay.append(el("ul", {sinif: "paketler"}, ...p.map(x => el("li", {metin: x}))));
+    }
+    const sb = (s.sabit || "").split(",").filter(Boolean);
+    if (sb.length) {
+      ay.append(el("p", {metin: "Sunucuda sabitlenmiş (hold), panel dokunmaz:"}));
+      ay.append(el("ul", {sinif: "paketler"}, ...sb.map(x => el("li", {metin: x}))));
+    }
+    const ds = (s.disari || "").split(",").filter(Boolean);
+    if (ds.length) {
+      ay.append(el("p", {metin: "Ayarlar'da dışarıda bırakılmış, bekliyor ama Güncelle düğmeleri kurmaz:"}));
+      ay.append(el("ul", {sinif: "paketler"}, ...ds.map(x => el("li", {metin: x}))));
+    }
+    const isl = el("div", {sinif: "islemler"});
+    const mesgul = veri.calisma.calisiyor;
+    const dugme = (metin, sinif, f) => {
+      const b = el("button", {type: "button", metin, ...(sinif ? {sinif} : {})});
+      b.disabled = mesgul; b.onclick = e => { e.stopPropagation(); f(); }; isl.append(b);
+    };
+    if (sayi(s.guvenlik) > 0) dugme("Güvenlik Güncellemelerini Kur", null, () => guncellemeAc(s.ad, "guvenlik"));
+    if (sayi(s.toplam) > 0) dugme("Tümünü Güncelle", null, () => guncellemeAc(s.ad, "tumu"));
+    if (s.yeniden_baslat === "evet" || s.yeniden_baslat === "bilinmiyor") dugme("Yeniden Başlat", "tehlike", () => yenidenBaslatAc(s.ad));
+    if (isl.childNodes.length) ay.append(isl);
+  } else if (s.durum === "ulasilamadi") {
+    ay.append(el("p", {metin: "Panel bu sunucuya SSH ile bağlanamadı, bu yüzden güncel olup olmadığı bilinmiyor. Olası nedenler: sunucu kapalı, güvenlik duvarı 22. kapıyı kapatıyor ya da hazırlık komutu henüz çalıştırılmadı. Ayrıntı kontrol kaydında."}));
+  } else if (s.durum === "yeni") {
+    ay.append(el("p", {metin: "Bu sunucu listeye yeni eklendi. Bir sonraki kontrolde okunacak."}));
+  } else {
+    ay.append(el("p", {metin: "Panel şimdilik Debian/Ubuntu ve RedHat ailesi sistemleri okuyabiliyor."}));
+  }
+  kutu.append(satir, ay);
+  return kutu;
+}
+
+function durumYaz() {
+  const liste = sunucuListesi();
+  sayaclarYaz(liste);
+  const kap = $("#gruplar"); kap.replaceChildren();
+  const ara = $("#ara").value.trim().toLocaleLowerCase("tr");
+  let gorunen = liste;
+  if (suzgec) gorunen = gorunen.filter(s => s._d === suzgec);
+  if (ara) gorunen = gorunen.filter(s => (s.ad + " " + (s.paketler || "") + " " + (s.sabit || "") + " " + (s.disari || "")).toLocaleLowerCase("tr").includes(ara));
+  if (!gorunen.length) {
+    kap.append(el("div", {sinif: "bos", metin: !veri.sunucular.length ? "Henüz sunucu eklenmedi. Sunucular sekmesinden ekleyebilirsiniz."
+      : ara ? "Aramaya uyan sunucu yok." : "Bu durumda sunucu yok."}));
+    return;
+  }
+  for (const d of DURUMLAR) {
+    const grup = gorunen.filter(s => s._d === d.k).sort((a, b) =>
+      sayi(b.guvenlik) - sayi(a.guvenlik) || sayi(b.toplam) - sayi(a.toplam) || a.ad.localeCompare(b.ad, "tr"));
+    if (!grup.length) continue;
+    const id = "grup-" + d.k;
+    kap.append(el("section", {sinif: "grup d-" + d.k, "aria-labelledby": id},
+      el("div", {sinif: "grup-baslik"}, ikon(d.k),
+        el("h2", {id, metin: d.ad}), el("span", {sinif: "adet", metin: `(${grup.length})`}),
+        el("span", {sinif: "aciklama", metin: d.grupAciklama})),
+      el("div", {sinif: "liste"}, ...grup.map(satirYaz))));
+  }
+}
+
+function gecmisYaz() {
+  const t = $("#gecmis-satirlar"); t.replaceChildren();
+  if (!veri.gecmis.length) { t.append(el("tr", {}, el("td", {colspan: "8", sinif: "soluk", metin: "Henüz kontrol ya da güncelleme yapılmadı."}))); return; }
+  for (const g of veri.gecmis) {
+    const z = g.ozet || {};
+    const dugme = el("button", {type: "button", metin: "Kaydı Göster"});
+    if (g.tur === "guncelleme" || g.tur === "yeniden_baslatma") {
+      const gn = g.tur === "guncelleme";
+      dugme.onclick = () => logGoster(g.id, `${gn ? "Güncelleme" : "Yeniden Başlatma"} Kaydı: ${g.sunucu}, ${tarih(g.zaman)}`);
+      const basari = g.rc === 0;
+      const metin = gn
+        ? `${g.sunucu}: ${g.paket_sayisi} paket ${basari ? "güncellendi" : "güncellenemedi"} (${g.mod === "guvenlik" ? "yalnız güvenlik" : "tümü"})`
+        : `${g.sunucu}: ${basari ? "yeniden başlatma istendi" : "yeniden başlatılamadı"}`;
+      t.append(el("tr", {},
+        el("td", {sinif: "nw", metin: tarih(g.zaman)}),
+        el("td", {metin: g.kim || "Elle"}),
+        el("td", {sinif: "s", metin: g.sure != null ? `${g.sure} sn` : ""}),
+        el("td", {colspan: "4"}, basari ? metin : el("span", {sinif: "hata-metin", metin})),
+        el("td", {sinif: "islem"}, dugme)));
+      continue;
+    }
+    dugme.onclick = () => logGoster(g.id, "Kontrol Kaydı: " + tarih(g.zaman));
+    t.append(el("tr", {},
+      el("td", {sinif: "nw", metin: tarih(g.zaman)}),
+      el("td", {metin: g.tetik === "zamanli" ? "Otomatik" : "Elle"}),
+      el("td", {sinif: "s", metin: g.sure != null ? `${g.sure} sn` : ""}),
+      el("td", {sinif: "s", metin: `${z.ulasilan ?? "?"} / ${z.toplam ?? "?"}`}),
+      el("td", {sinif: "s", metin: z.guvenlik_bekleyen ?? ""}),
+      el("td", {sinif: "s", metin: z.yeniden_baslatma ?? ""}),
+      el("td", {sinif: "s", metin: z.paket ?? ""}),
+      el("td", {sinif: "islem"}, dugme)));
+  }
+}
+
+function sunucularYaz() {
+  const t = $("#sunucu-satirlar"); t.replaceChildren();
+  if (!veri.sunucular.length) t.append(el("tr", {}, el("td", {colspan: "4", sinif: "soluk", metin: "Henüz sunucu yok."})));
+  veri.sunucular.forEach((s, i) => {
+    const hz = el("button", {type: "button", metin: "Hazırlık Komutu"});
+    hz.onclick = () => hazirlikGoster(s.ad);
+    const sil = el("button", {type: "button", sinif: "tehlike", metin: "Listeden Çıkar"});
+    sil.onclick = async () => {
+      if (!confirm(`${s.ad} listeden çıkarılsın mı? Sunucunun kendisine dokunulmaz.`)) return;
+      const yeni = veri.sunucular.filter((_, j) => j !== i);
+      try { await api("/api/sunucular", {sunucular: yeni}); bildir(`${s.ad} listeden çıkarıldı`); yenile(); }
+      catch (e) { bildir(e.message); }
+    };
+    t.append(el("tr", {}, el("td", {metin: s.ad}), el("td", {sinif: "kod", metin: s.adres}), el("td", {metin: s.aciklama || ""}),
+      el("td", {sinif: "islem"}, hz, sil)));
+  });
+}
+
+function ayarlarYaz() {
+  if (document.activeElement && document.activeElement.closest("#ayar-form")) return;
+  $("#otomatik").checked = !!veri.ayarlar.otomatik;
+  $("#saat").value = veri.ayarlar.saat || "07:00";
+  $("#anahtar").textContent = veri.acik_anahtar;
+  if (!(document.activeElement && document.activeElement.closest("#haric-form")))
+    $("#haric").value = veri.ayarlar.haric ?? "wazuh-*";
+  $("#panel-ip").textContent = veri.panel_ip || "panelin";
+  const tg = veri.telegram || {};
+  if (!(document.activeElement && document.activeElement.closest("#tg-form"))) {
+    $("#tg-sohbet").value = tg.sohbet || "";
+    $("#tg-kip").value = tg.token_var ? (tg.kip || "kapali") : "bekleyen";
+    $("#tg-token").placeholder = tg.token_var ? "Jeton kayıtlı (değiştirmek için yenisini yazın)" : "Bot jetonu (123456789:ABC...)";
+  }
+  $("#tg-sil").hidden = !tg.token_var;
+  $("#tg-dene").disabled = !tg.token_var;
+  const d = $("#tg-durum");
+  d.className = "not";
+  if (!tg.token_var) d.textContent = "Henüz kurulmadı.";
+  else if (tg.son_hata) { d.className = "not hata-metin"; d.textContent = `Son gönderim ${tarih(tg.son_gonderim)} başarısız: ${tg.son_hata}`; }
+  else if (tg.son_gonderim) d.textContent = `Son mesaj ${tarih(tg.son_gonderim)} gönderildi.` + (tg.kip === "kapali" ? " Bildirimler şu an kapalı." : "");
+  else d.textContent = tg.kip === "kapali" ? "Jeton kayıtlı, bildirimler kapalı." : "Kurulu. Doğrulamak için deneme mesajı gönderin.";
+}
+
+function ustYaz() {
+  const son = veri.son, c = veri.calisma, d = $("#calistir");
+  d.disabled = c.calisiyor;
+  const isAdi = c.tur === "guncelleme" ? `${c.sunucu} Güncelleniyor` : c.tur === "yeniden_baslatma" ? "Yeniden Başlatılıyor" : "Kontrol Ediliyor";
+  d.replaceChildren(...(c.calisiyor ? [el("span", {sinif: "calisiyor-isaret", "aria-hidden": "true"}), isAdi] : ["Şimdi Kontrol Et"]));
+  let z = son ? `Son kontrol ${tarih(son.zaman)}` : "Henüz kontrol yapılmadı";
+  if (veri.ayarlar.otomatik) z += `. Otomatik kontrol her gün ${veri.ayarlar.saat}.`;
+  $("#zaman").textContent = z;
+  const csv = $("#csv");
+  if (son && son.id) { csv.hidden = false; csv.href = "/rapor.csv?id=" + encodeURIComponent(son.id); } else csv.hidden = true;
+}
+
+async function kayitIzle() {
+  const c = veri.calisma;
+  const k = $("#kayit");
+  if (!c.calisiyor) { if (izleyici) { clearInterval(izleyici); izleyici = null; } return; }
+  k.hidden = false; k.open = true;
+  $("#kayit-baslik").textContent = (c.tur === "guncelleme" ? `${c.sunucu} Güncellemesi Sürüyor` : "Kontrol Sürüyor") + ": Canlı Kayıt";
+  sonIs = {tur: c.tur, sunucu: c.sunucu, id: c.id};
+  const metin = await api("/api/log?id=" + encodeURIComponent(c.id)).catch(() => "");
+  const pre = $("#kayit-metin"); pre.textContent = metin; pre.scrollTop = pre.scrollHeight;
+}
+
+async function yenile() {
+  try { veri = await api("/api/durum"); } catch (e) { $("#ozet").textContent = "Panele ulaşılamadı: " + e.message; return; }
+  ustYaz(); ozetYaz(); durumYaz(); gecmisYaz(); sunucularYaz(); ayarlarYaz();
+  if (veri.calisma.calisiyor) { kayitIzle(); if (!izleyici) izleyici = setInterval(yenile, 2000); }
+  else if (izleyici) {
+    clearInterval(izleyici); izleyici = null;
+    if (sonIs && sonIs.tur === "guncelleme") {
+      $("#kayit-baslik").textContent = `${sonIs.sunucu} Güncellemesinin Kaydı`;
+      $("#kayit-metin").textContent = await api("/api/log?id=" + encodeURIComponent(sonIs.id)).catch(() => "");
+      const g = veri.gecmis.find(x => x.id === sonIs.id);
+      bildir(g && g.rc === 0 ? `${sonIs.sunucu} güncellendi` : `${sonIs.sunucu} güncellemesi tamamlanamadı, kayda bakın`);
+    } else {
+      $("#kayit-baslik").textContent = "Son Kontrolün Kaydı";
+      if (veri.son) $("#kayit-metin").textContent = await api("/api/log?id=" + encodeURIComponent(veri.son.id)).catch(() => "");
+      bildir("Kontrol bitti");
+    }
+    sonIs = null;
+  }
+}
+
+async function logGoster(id, baslik) {
+  $("#log-baslik").textContent = baslik;
+  $("#log-metin").textContent = await api("/api/log?id=" + encodeURIComponent(id)).catch(e => e.message);
+  $("#log-pencere").showModal();
+}
+async function hazirlikGoster(ad) {
+  try {
+    const k = await api("/api/hazirlik");
+    $("#hz-ad").textContent = ad; $("#hz-sudo").textContent = k.sudo; $("#hz-root").textContent = k.root; $("#hz-geri").textContent = k.geri_al;
+    $("#hazirlik-pencere").showModal();
+  } catch (e) { bildir(e.message); }
+}
+
+const gnPencere = () => $("#gn-pencere");
+let gnOnay = null;
+function gnGoster(baslik, icerik, onayMetni, onaySinif, onayF) {
+  $("#gn-baslik").textContent = baslik;
+  $("#gn-icerik").replaceChildren(...icerik);
+  const b = $("#gn-onay");
+  b.hidden = !onayMetni; b.disabled = false;
+  if (onayMetni) { b.textContent = onayMetni; b.className = onaySinif; }
+  gnOnay = onayF;
+  if (!gnPencere().open) gnPencere().showModal();
+}
+function paketTablosu(liste) {
+  return el("div", {sinif: "gn-liste"}, el("table", {},
+    el("thead", {}, el("tr", {}, el("th", {metin: "Paket"}), el("th", {metin: "Şu an"}), el("th", {metin: "Yeni"}))),
+    el("tbody", {}, ...liste.map(d => el("tr", {},
+      el("td", {metin: d.ad}), el("td", {sinif: "kod", metin: d.eski || "yeni kurulacak"}), el("td", {sinif: "kod", metin: d.yeni}))))));
+}
+async function guncellemeAc(ad, mod) {
+  const baslik = `${ad}: ${mod === "guvenlik" ? "Güvenlik Güncellemeleri" : "Tüm Güncellemeler"}`;
+  gnGoster(baslik, [el("p", {metin: "Sunucudaki paket listesi tazeleniyor ve kurulacaklar hesaplanıyor. Bu bir dakika sürebilir."})]);
+  let o;
+  try { o = await api("/api/onizle", {ad, mod}); } catch (e) { o = {hata: e.message}; }
+  if (!gnPencere().open) return;
+  if (o.hata && !o.degisecek) { gnGoster(baslik, [el("p", {sinif: "hata-metin", metin: o.hata})]); return; }
+  const parca = [];
+  const ist = [...new Set(o.istenen || [])], deg = o.degisecek || [];
+  if (o.tazeleme === "hata") parca.push(el("p", {sinif: "uyari-metin", metin: "Paket listesi tazelenemedi; liste son tazelemeye göre."}));
+  if (o.engel && o.engel.length) {
+    parca.push(el("p", {sinif: "hata-metin", metin: `Bu güncelleme, güncellemeye girmeyecek paketlerden ${o.engel.join(", ")} paketini de yükseltmek zorunda. Güvenli değil, kurmuyorum. Bu paketleri ayrıca ele almak gerekiyor.`}));
+  } else if (o.hata) {
+    parca.push(el("p", {sinif: "hata-metin", metin: "Sunucu bu kurulumu denerken hata verdi: " + o.hata}));
+  }
+  if (!ist.length) parca.push(el("p", {metin: mod === "guvenlik" ? "Kurulacak güvenlik güncellemesi kalmamış." : "Kurulacak güncelleme kalmamış."}));
+  else {
+    const ek = deg.length - ist.length;
+    parca.push(el("p", {metin: `${deg.length || ist.length} paket yükseltilecek` + (ek > 0 ? ` (seçilenlere bağlı ${ek} ek paket dahil).` : ".") +
+      " Yerel ayar dosyaları korunur, hiçbir paket kaldırılmaz, sunucu yeniden başlatılmaz."}));
+    parca.push(paketTablosu(deg.length ? deg : ist.map(a => ({ad: a, eski: "", yeni: ""}))));
+  }
+  if (o.haric && o.haric.length) parca.push(el("p", {sinif: "soluk", metin: "Dışarıda bırakılanlar: " + o.haric.join(", ")}));
+  if (o.tutulan && o.tutulan.length) parca.push(el("p", {sinif: "soluk", metin: "Sunucuda sabitlenmiş (hold), dokunulmayacak: " + o.tutulan.join(", ")}));
+  const kurulabilir = ist.length && !(o.engel && o.engel.length) && !o.hata;
+  gnGoster(baslik, parca, kurulabilir ? `${deg.length || ist.length} Paketi Kur` : null, "birincil", async () => {
+    try {
+      await api("/api/guncelle", {ad, mod, paketler: ist});
+      gnPencere().close(); acikSatirlar.add(ad); bildir(`${ad} güncellemesi başladı`);
+      $("#kayit").hidden = false; $("#kayit").open = true; yenile();
+    } catch (e) { gnGoster(baslik, [el("p", {sinif: "hata-metin", metin: e.message})]); }
+  });
+}
+function yenidenBaslatAc(ad) {
+  gnGoster(`${ad} Yeniden Başlatılsın mı?`, [
+    el("p", {metin: `${ad} bir dakika sonra yeniden başlar. Üzerindeki hizmetler birkaç dakika kesilir.`}),
+    el("p", {sinif: "soluk", metin: "Açıldıktan sonra Şimdi Kontrol Et ile durumu yeniden okuyabilirsiniz."})],
+    "Yeniden Başlat", "tehlike", async () => {
+      try { await api("/api/yeniden-baslat", {ad}); gnPencere().close(); bildir(`${ad} bir dakika sonra yeniden başlayacak`); yenile(); }
+      catch (e) { gnGoster(`${ad} Yeniden Başlatılamadı`, [el("p", {sinif: "hata-metin", metin: e.message})]); }
+    });
+}
+
+function temaYaz() {
+  const koyu = document.documentElement.dataset.theme !== "light";
+  $("#tema").textContent = koyu ? "Açık Tema" : "Koyu Tema";
+}
+$("#tema").onclick = () => {
+  const yeni = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  document.documentElement.dataset.theme = yeni;
+  try { localStorage.setItem("panel-tema", yeni); } catch (e) {}
+  temaYaz();
+};
+$("#calistir").onclick = async () => {
+  try { await api("/api/calistir", {}); bildir("Kontrol başladı"); yenile(); } catch (e) { bildir(e.message); }
+};
+document.querySelectorAll(".sekmeler button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".sekmeler button").forEach(x => x.setAttribute("aria-selected", x === b));
+  document.querySelectorAll(".kap > section").forEach(s => s.hidden = s.id !== b.dataset.sekme);
+});
+$("#tumu").onclick = () => { suzgec = null; durumYaz(); };
+$("#ara").oninput = durumYaz;
+$("#sunucu-ekle").onsubmit = async e => {
+  e.preventDefault();
+  const yeni = {ad: $("#yeni-ad").value.trim(), adres: $("#yeni-adres").value.trim(), aciklama: $("#yeni-aciklama").value.trim()};
+  try {
+    await api("/api/sunucular", {sunucular: [...veri.sunucular, yeni]});
+    e.target.reset(); bildir(`${yeni.ad} eklendi`); await yenile(); hazirlikGoster(yeni.ad);
+  } catch (h) { bildir(h.message); }
+};
+$("#ayar-form").onsubmit = async e => {
+  e.preventDefault();
+  try { await api("/api/ayarlar", {otomatik: $("#otomatik").checked, saat: $("#saat").value}); bildir("Ayarlar kaydedildi"); document.activeElement.blur(); yenile(); }
+  catch (h) { bildir(h.message); }
+};
+document.querySelectorAll("[data-kopyala]").forEach(b => b.onclick = async () => {
+  const metin = document.getElementById(b.dataset.kopyala).textContent;
+  try { await navigator.clipboard.writeText(metin); bildir("Kopyalandı"); }
+  catch { const r = document.createRange(); r.selectNodeContents(document.getElementById(b.dataset.kopyala));
+    getSelection().removeAllRanges(); getSelection().addRange(r); bildir("Seçildi, Ctrl+C ile kopyalayın"); }
+});
+$("#hz-kapat").onclick = () => $("#hazirlik-pencere").close();
+$("#gn-vazgec").onclick = () => gnPencere().close();
+$("#gn-onay").onclick = () => { if (gnOnay) { $("#gn-onay").disabled = true; gnOnay(); } };
+$("#haric-form").onsubmit = async e => {
+  e.preventDefault();
+  try { await api("/api/ayarlar", {haric: $("#haric").value}); bildir("Kaydedildi"); document.activeElement.blur(); yenile(); }
+  catch (h) { bildir(h.message); }
+};
+$("#tg-form").onsubmit = async e => {
+  e.preventDefault();
+  try {
+    await api("/api/telegram", {token: $("#tg-token").value.trim(), sohbet: $("#tg-sohbet").value.trim(), kip: $("#tg-kip").value});
+    $("#tg-token").value = ""; bildir("Telegram ayarı kaydedildi"); document.activeElement.blur(); yenile();
+  } catch (h) { bildir(h.message); }
+};
+$("#tg-dene").onclick = async () => {
+  const b = $("#tg-dene"); b.disabled = true;
+  try { await api("/api/telegram-dene", {}); bildir("Deneme mesajı gönderildi, Telegram'a bakın"); }
+  catch (h) { bildir(h.message); }
+  finally { b.disabled = false; yenile(); }
+};
+$("#tg-sil").onclick = async () => {
+  if (!confirm("Telegram ayarı silinsin mi? Bot jetonu panelden kaldırılır.")) return;
+  try { await api("/api/telegram", {sil: true}); bildir("Telegram ayarı kaldırıldı"); yenile(); }
+  catch (h) { bildir(h.message); }
+};
+$("#log-kapat").onclick = () => $("#log-pencere").close();
+temaYaz();
+yenile();
+setInterval(() => { if (!izleyici) yenile(); }, 60000);
+</script>
+</body>
+</html>
