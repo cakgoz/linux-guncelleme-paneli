@@ -52,6 +52,23 @@ Betik panel kullanıcı adını, şifresini ve panelin IP adresini sorar, Docker
 2. Panel size o sunucu için bir hazırlık komutu gösterir. Sunucuya SSH ile bağlanıp bu komutu yapıştırın. Komut `guncelleme` kullanıcısını açar, panelin anahtarını ekler ve `panel-guncelle` aracını kurar. Paket kurmaz; aynı sunucuda yeniden çalıştırmak güvenlidir.
 3. **Şimdi Kontrol Et**'e basın.
 
+### Toplu ekleme
+
+Çok sayıda sunucu için **Sunucular** sekmesindeki **Toplu Ekle** düğmesini kullanın. Her satıra bir sunucu yazın ya da Excel'den yapıştırın:
+
+```
+web01, 192.0.2.10, Web sunucusu
+db01;192.0.2.11;Veritabanı
+yedek.ornek.local
+```
+
+- Alanlar virgül, noktalı virgül, sekme ya da boşlukla ayrılabilir; açıklama isteğe bağlıdır.
+- Yalnız adres yazılırsa ad adresten çıkarılır (DNS adında ilk parça, IP'de adresin kendisi).
+- `#` ile başlayan satırlar ve `ad,adres` başlığı atlanır. CSV dosyası da seçilebilir.
+- Eklemeden önce önizleme gösterilir: listede zaten olanlar atlanır, geçersiz satırlar ve tekrar eden adlar işaretlenir ve eklenmez.
+
+Hazırlık komutu bütün sunucular için aynıdır; eklenen her sunucuda bir kez çalıştırmanız yeterlidir.
+
 ## Telegram bildirimi
 
 1. Telegram'da BotFather ile bir bot açın ve verdiği jetonu alın.
